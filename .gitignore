@@ -1,0 +1,8 @@
+# Build output (attached to Releases instead)
+*.exe
+*.pdb
+
+# Editor and OS files
+.vs/
+.vscode/
+Thumbs.db
