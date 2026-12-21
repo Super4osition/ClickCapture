@@ -65,8 +65,7 @@ namespace ClickCapture
 
         static string Combo(bool ctrl, bool alt, bool shift, bool win, Keys key)
         {
-            Settings t = new Settings { Ctrl = ctrl, Alt = alt, Shift = shift, Win = win, Key = key };
-            return t.HotkeyText();
+            return new Hotkey(ctrl, alt, shift, win, key).Text();
         }
 
         static readonly Dictionary<string, string> Known = new Dictionary<string, string>
@@ -76,6 +75,7 @@ namespace ClickCapture
             { "PrintScreen", "Windows 캡처 도구(PrintScreen)" },
             { "Alt+PrintScreen", "활성 창 캡처" },
             { "Win+PrintScreen", "전체 화면 저장" },
+            { "Win+B", "작업 표시줄 알림 영역으로 이동" },
             { "Win+D", "바탕 화면 보기" },
             { "Win+E", "파일 탐색기" },
             { "Win+R", "실행" },
@@ -95,6 +95,7 @@ namespace ClickCapture
             { "Ctrl+Space", "IME 전환(한/영 등)" },
             { "Shift+Space", "한/영 전환(일부 설정)" },
             { "Alt+Space", "창 메뉴" },
+            { "Ctrl+B", "굵게(Bold)" },
             { "Ctrl+Insert", "복사" },
             { "Shift+Insert", "붙여넣기" },
             { "Ctrl+Shift+Win+B", "그래픽 드라이버 재시작" },

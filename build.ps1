@@ -4,6 +4,6 @@ $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 $root = $PSScriptRoot
 $ico = "$root\assets\ClickCapture.ico"
 & $csc /nologo /target:winexe /codepage:65001 /optimize+ /out:"$root\ClickCapture.exe" `
-  /win32icon:"$ico" /resource:"$ico",ClickCapture.ico `
+  /win32icon:"$ico" /resource:"$ico",ClickCapture.ico /resource:"$root\assets\ClickCapture_256.png",ClickCapture.png `
   /r:System.Windows.Forms.dll /r:System.Drawing.dll "$root\src\*.cs"
 if ($LASTEXITCODE -eq 0) { Write-Host "빌드 완료: $root\ClickCapture.exe" }

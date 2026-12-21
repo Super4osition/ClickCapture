@@ -20,8 +20,9 @@ namespace ClickCapture
         readonly KeyboardHook hook;
         readonly Icon icon;
         CaptureOverlay overlay;
+        PenOverlay pen;
         IntPtr prevForeground;
-        ToolStripMenuItem miHotkey, miPaste, miSave, miStartup, miNotice;
+        ToolStripMenuItem miPen, miHotkey, miPaste, miSave, miStartup, miNotice;
 
         public TrayApp()
         {
@@ -29,12 +30,15 @@ namespace ClickCapture
             icon = LoadIcon();
 
             hook = new KeyboardHook(settings);
-            hook.Triggered += delegate { invoker.BeginInvoke((Action)(() => StartCapture(0))); };
+            hook.CaptureTriggered += delegate { invoker.BeginInvoke((Action)OnCaptureHotkey); };
+            hook.PenTriggered += delegate { invoker.BeginInvoke((Action)TogglePen); };
             try { hook.Install(); }
             catch (Exception ex) { MessageBox.Show(ex.Message, AppName, MessageBoxButtons.OK, MessageBoxIcon.Error); }
 
             ContextMenuStrip menu = new ContextMenuStrip();
             menu.Items.Add("지금 캡처", null, delegate { StartCapture(300); });
+            miPen = new ToolStripMenuItem("", null, delegate { StartPen(300); });
+            menu.Items.Add(miPen);
             menu.Items.Add(new ToolStripSeparator());
             miHotkey = new ToolStripMenuItem("", null, delegate { EditHotkey(); });
             menu.Items.Add(miHotkey);
@@ -48,6 +52,9 @@ namespace ClickCapture
             menu.Items.Add(miStartup);
             menu.Items.Add("저장 폴더 열기", null, delegate { OpenSaveFolder(); });
             menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add("사용법", null, delegate { ShowManual(); });
+            menu.Items.Add("버전 정보", null, delegate { ShowAbout(); });
+            menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("종료", null, delegate { ExitThread(); });
             menu.Opening += delegate { RefreshMenu(); };
 
@@ -56,22 +63,69 @@ namespace ClickCapture
             tray.Visible = true;
             tray.MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) StartCapture(200); };
             RefreshMenu();
-            tray.Text = AppName + " (" + settings.HotkeyText() + ")";
-            tray.ShowBalloonTip(2500, AppName, settings.HotkeyText() + " 를 누르면 화면 캡처가 시작됩니다.\n클릭 → 클릭으로 영역을 고르면 클립보드에 복사됩니다.", ToolTipIcon.Info);
+            UpdateTrayText();
+            string penTip = "\n" + settings.Pen.Text() + ": 빨간펜(화면에 바로 그리기)";
+            tray.ShowBalloonTip(2500, AppName, settings.Capture.Text() + ": 화면 캡처(클릭 → 클릭)" + penTip, ToolTipIcon.Info);
         }
 
         void RefreshMenu()
         {
-            miHotkey.Text = "단축키 변경...  (현재: " + settings.HotkeyText() + ")";
+            miPen.Text = "빨간펜  (" + settings.Pen.Text() + ")";
+            miHotkey.Text = "단축키 변경...";
             miPaste.Checked = settings.AutoPaste;
             miSave.Checked = settings.SaveFile;
             miNotice.Checked = settings.ShowNotice;
             miStartup.Checked = IsStartupEnabled();
         }
 
+        void UpdateTrayText()
+        {
+            string t = AppName + "\n캡처: " + settings.Capture.Text();
+            t += "\n빨간펜: " + settings.Pen.Text();
+            tray.Text = t.Length > 63 ? t.Substring(0, 63) : t; // NotifyIcon 글자 수 제한
+        }
+
+        void OnCaptureHotkey()
+        {
+            // 펜으로 그리는 중에 캡처 단축키를 누르면 그린 결과로 영역 캡처
+            if (pen != null) { pen.RequestRegionCapture(); return; }
+            StartCapture(0);
+        }
+
+        void TogglePen()
+        {
+            if (pen != null) { pen.Close(); return; } // 같은 단축키를 다시 누르면 끝내기
+            StartPen(0);
+        }
+
+        void StartPen(int delayMs)
+        {
+            if (pen != null || overlay != null) return;
+            if (delayMs > 0)
+            {
+                System.Windows.Forms.Timer t = new System.Windows.Forms.Timer { Interval = delayMs };
+                t.Tick += delegate { t.Stop(); t.Dispose(); StartPen(0); };
+                t.Start();
+                return;
+            }
+            prevForeground = Native.GetForegroundWindow();
+            Rectangle vs;
+            Bitmap shot = CaptureOverlay.GrabScreen(out vs);
+            pen = new PenOverlay(shot, vs);
+            pen.RegionCaptureRequested += delegate(Bitmap annotated)
+            {
+                overlay = new CaptureOverlay(annotated, vs);
+                overlay.Captured += OnCaptured;
+                overlay.FormClosed += delegate { overlay = null; };
+                overlay.Show();
+            };
+            pen.FormClosed += delegate { pen = null; };
+            pen.Show();
+        }
+
         void StartCapture(int delayMs)
         {
-            if (overlay != null) return;
+            if (overlay != null || pen != null) return;
             if (delayMs > 0)
             {
                 System.Windows.Forms.Timer t = new System.Windows.Forms.Timer { Interval = delayMs };
@@ -142,7 +196,6 @@ namespace ClickCapture
         void EditHotkey()
         {
             if (hotkeyDialog != null) { hotkeyDialog.Activate(); return; } // 설정 창 중복 열림 방지
-            hook.Enabled = false;
             using (HotkeyDialog d = new HotkeyDialog(settings))
             {
                 hotkeyDialog = d;
@@ -150,15 +203,35 @@ namespace ClickCapture
                 if (d.ShowDialog() == DialogResult.OK)
                 {
                     settings.Save();
-                    tray.Text = AppName + " (" + settings.HotkeyText() + ")";
-                    tray.ShowBalloonTip(1500, AppName, "단축키가 " + settings.HotkeyText() + " 로 변경되었습니다.", ToolTipIcon.Info);
+                    UpdateTrayText();
+                    string msg = "화면 캡처: " + settings.Capture.Text() + "\n빨간펜: " + settings.Pen.Text();
+                    tray.ShowBalloonTip(1500, AppName, msg, ToolTipIcon.Info);
                 }
             }
             hotkeyDialog = null;
-            hook.Enabled = true;
         }
 
         HotkeyDialog hotkeyDialog;
+        ManualDialog manualDialog;
+        AboutDialog aboutDialog;
+
+        void ShowManual()
+        {
+            if (manualDialog != null) { manualDialog.Activate(); return; }
+            manualDialog = new ManualDialog(settings, icon);
+            manualDialog.FormClosed += delegate { manualDialog = null; };
+            manualDialog.Show();
+            manualDialog.Activate();
+        }
+
+        void ShowAbout()
+        {
+            if (aboutDialog != null) { aboutDialog.Activate(); return; }
+            aboutDialog = new AboutDialog(icon);
+            aboutDialog.FormClosed += delegate { aboutDialog = null; };
+            aboutDialog.Show();
+            aboutDialog.Activate();
+        }
 
         static bool IsStartupEnabled()
         {
@@ -225,6 +298,7 @@ namespace ClickCapture
             tray.Visible = false;
             tray.Dispose();
             if (overlay != null) overlay.Close();
+            if (pen != null) pen.Close();
             base.ExitThreadCore();
         }
     }
